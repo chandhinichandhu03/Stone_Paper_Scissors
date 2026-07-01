@@ -29,9 +29,9 @@ Make sure you have [Node.js](https://nodejs.org/) installed:
    ```bash
    npm start
    ```
-5. Open your browser and navigate to the address shown in the console (default is `http://localhost:3000`):
+5. Open your browser and navigate to the address shown in the console (default is `http://localhost:3002`):
    ```text
-   http://localhost:3000
+   http://localhost:3002
    ```
    *(Note: If port 3000 is in use, the server will automatically search and bind to the next free port, such as 3001)*
 
@@ -52,9 +52,9 @@ Make sure you have [Node.js](https://nodejs.org/) installed:
    ```cmd
    npm start
    ```
-5. Open your browser and navigate to the address shown in the console (default is `http://localhost:3000`):
+5. Open your browser and navigate to the address shown in the console (default is `http://localhost:3002`):
    ```text
-   http://localhost:3000
+   http://localhost:3002
    ```
    *(Note: If port 3000 is in use, the server will automatically search and bind to the next free port, such as 3001)*
 
