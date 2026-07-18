@@ -4,9 +4,17 @@ let selectedAvatar = 'default';
 let selectedTitle = 'Rookie';
 let matchmakingIntervalId = null;
 let matchmakingStartTime = 0;
+let celebrationIntervalId = null;
 
 window.addEventListener('DOMContentLoaded', async () => {
     UI.init();
+    
+    // Parse URL join code if present
+    const urlParams = new URLSearchParams(window.location.search);
+    const joinCode = urlParams.get('join');
+    if (joinCode && joinCode.length === 6) {
+        sessionStorage.setItem('sps_auto_join_code', joinCode.toUpperCase());
+    }
     
     // Check if token exists
     const savedToken = API.getToken();
@@ -15,6 +23,7 @@ window.addEventListener('DOMContentLoaded', async () => {
             const user = await API.getMe();
             localStorage.setItem('sps_user_profile', JSON.stringify(user));
             UI.switchView('lobby-screen');
+            checkAutoJoin();
         } catch (e) {
             console.warn("Session expired or invalid, staying on auth screen.");
             API.setToken(null);
@@ -48,6 +57,7 @@ async function handleAuthSubmit(event) {
         
         localStorage.setItem('sps_user_profile', JSON.stringify(data.user));
         UI.switchView('lobby-screen');
+        checkAutoJoin();
     } catch (err) {
         alert(`Authentication Error: ${err.message}`);
     } finally {
@@ -79,6 +89,7 @@ function enterAsGuest() {
     localStorage.setItem('sps_achievements', JSON.stringify([]));
 
     UI.switchView('lobby-screen');
+    checkAutoJoin();
 }
 
 function handleLogout() {
@@ -450,4 +461,113 @@ function playNextTournamentMatch() {
 
 function exitTournamentMode() {
     GameManager.exitTournamentMode();
+}
+
+// --- Global wrappers for missing inline event bindings ---
+function usePowerup(powerup) {
+    GameManager.usePowerup(powerup);
+}
+
+function openCustomizerModal() {
+    UI.openCustomizerModal();
+}
+
+function closeCustomizerModal() {
+    UI.closeCustomizerModal();
+}
+
+// --- Auto-join logic ---
+function checkAutoJoin() {
+    const code = sessionStorage.getItem('sps_auto_join_code');
+    if (code) {
+        sessionStorage.removeItem('sps_auto_join_code');
+        if (window.history.replaceState) {
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+        console.log(`Auto-joining room code: ${code}`);
+        setTimeout(() => {
+            SocketManager.joinRoom(code);
+        }, 300);
+    }
+}
+
+// --- Multiplayer lobby wrappers ---
+function lobbyStartGame() {
+    if (SocketManager.socket && SocketManager.currentRoomId) {
+        SocketManager.socket.emit('lobbyStartMatch', { roomId: SocketManager.currentRoomId });
+    }
+}
+
+function lobbyStartTournament() {
+    if (SocketManager.socket && SocketManager.currentRoomId) {
+        SocketManager.socket.emit('lobbyStartTournament', { roomId: SocketManager.currentRoomId });
+    }
+}
+
+function lobbyPlayBot() {
+    if (SocketManager.socket && SocketManager.currentRoomId) {
+        SocketManager.socket.emit('lobbyStartMatch', { roomId: SocketManager.currentRoomId, playVsBot: true });
+    }
+}
+
+// --- Victory Celebration Overlay ---
+function triggerMegaCelebration(winnerName, reason = "Victory Royale!") {
+    if (typeof SoundEngine !== 'undefined') {
+        SoundEngine.playWin();
+    }
+    
+    const overlay = document.getElementById('celebration-overlay');
+    const winnerEl = document.getElementById('celebration-winner');
+    const quoteEl = document.getElementById('celebration-quote');
+    const titleEl = document.getElementById('celebration-title');
+    
+    if (overlay && winnerEl && quoteEl) {
+        if (titleEl) titleEl.innerText = reason.toUpperCase();
+        winnerEl.innerText = winnerName;
+        
+        const encouragingQuotes = [
+            "🏆 Unstoppable! An absolute masterclass of strategy!",
+            "⚡ Lightning reflexes and unmatched mind games!",
+            "🔥 You completely dominated the cyber arena!",
+            "🧠 Legendary choices! Predictable is a word you've deleted!",
+            "👑 Bow down to the new Arena King/Queen!",
+            "🧱 Stone-cold precision, paper-thin margin, sharp cut victory!"
+        ];
+        quoteEl.innerText = encouragingQuotes[Math.floor(Math.random() * encouragingQuotes.length)];
+        
+        overlay.style.display = 'flex';
+    }
+
+    if (typeof confetti !== 'undefined') {
+        const duration = 4000;
+        const animationEnd = Date.now() + duration;
+        const defaults = { startVelocity: 30, spread: 360, ticks: 60, zIndex: 3000 };
+
+        function randomInRange(min, max) {
+            return Math.random() * (max - min) + min;
+        }
+
+        if (celebrationIntervalId) clearInterval(celebrationIntervalId);
+        celebrationIntervalId = setInterval(function() {
+            const timeLeft = animationEnd - Date.now();
+
+            if (timeLeft <= 0) {
+                return clearInterval(celebrationIntervalId);
+            }
+
+            const particleCount = 50 * (timeLeft / duration);
+            confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.1, 0.3), y: Math.random() - 0.2 } }));
+            confetti(Object.assign({}, defaults, { particleCount, origin: { x: randomInRange(0.7, 0.9), y: Math.random() - 0.2 } }));
+        }, 250);
+    }
+}
+
+function closeCelebrationOverlay() {
+    const overlay = document.getElementById('celebration-overlay');
+    if (overlay) overlay.style.display = 'none';
+    if (celebrationIntervalId) {
+        clearInterval(celebrationIntervalId);
+        celebrationIntervalId = null;
+    }
+    UI.switchView('lobby-screen');
 }

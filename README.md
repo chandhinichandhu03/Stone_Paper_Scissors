@@ -72,3 +72,16 @@ Make sure you have [Node.js](https://nodejs.org/) installed:
 3. **Voice Commands**: Click the microphone icon to enable voice moves. Speak clearly: *"Rock"*, *"Paper"*, *"Scissors"*, *"Lizard"*, or *"Spock"*.
 4. **Adaptive AI**: Play Single Player or Survival. Choose from Easy, Medium, Hard, and Expert. In Expert, the AI adapts dynamically using Markov Chain N-gram predictions of your tendencies, displaying real-time probabilities and hints.
 5. **Replays**: After any match, click "Save Replay". Go to your Dashboard, navigate to the Replays tab, and watch the match step-by-step or download it as JSON to share.
+
+
+
+RUN CODE IN TERMINAL 
+
+
+npm install
+
+npm start
+
+go to this link in browser 
+
+http://localhost:3000

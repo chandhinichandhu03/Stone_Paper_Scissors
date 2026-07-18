@@ -340,11 +340,14 @@ io.on('connection', (socket) => {
             spectators: [],
             status: 'waiting', // waiting, active, finished
             timerDuration: 15, // seconds for move
-            timerId: null
+            timerId: null,
+            players: [{ socketId: socket.id, user: user }], // track all lobby players
+            tournament: null
         };
 
         socket.join(roomId);
         socket.emit('roomCreated', getCleanRoomState(rooms[roomId]));
+        broadcastRoomLobby(rooms[roomId]);
         console.log(`Room created: ${roomId} by ${user.username}`);
     });
 
@@ -360,39 +363,38 @@ io.on('connection', (socket) => {
             return socket.emit('errorMsg', 'Room not found.');
         }
 
-        if (room.status !== 'waiting' && room.p1.id !== user.id && (!room.p2 || room.p2.id !== user.id)) {
-            // Join as spectator instead
-            return joinAsSpectator(socket, room, user);
-        }
-
-        if (room.p1.id === user.id) {
-            room.p1SocketId = socket.id;
-            socket.join(roomId);
-            return socket.emit('roomJoined', getCleanRoomState(room));
-        }
-
-        if (!room.p2) {
-            room.p2 = user;
-            room.p2SocketId = socket.id;
-            room.status = 'active';
-
-            socket.join(roomId);
-            io.to(roomId).emit('roomStarted', getCleanRoomState(room));
-            
-            // Assign random powerups at start if enabled
-            if (room.usePowerups) {
-                assignPowerups(room);
+        // If game is active
+        if (room.status === 'active') {
+            if (room.p1 && room.p1.id === user.id) {
+                room.p1SocketId = socket.id;
+                room.p1Disconnected = false;
+                socket.join(roomId);
+                return socket.emit('roomJoined', getCleanRoomState(room));
+            } else if (room.p2 && room.p2.id === user.id) {
+                room.p2SocketId = socket.id;
+                room.p2Disconnected = false;
+                socket.join(roomId);
+                return socket.emit('roomJoined', getCleanRoomState(room));
+            } else {
+                return joinAsSpectator(socket, room, user);
             }
-            
-            startRoundTimer(room);
-            console.log(`Player 2 joined room: ${roomId}. Game started!`);
-        } else if (room.p2.id === user.id) {
-            room.p2SocketId = socket.id;
-            socket.join(roomId);
-            socket.emit('roomJoined', getCleanRoomState(room));
-        } else {
-            joinAsSpectator(socket, room, user);
+        } else if (room.status === 'finished') {
+            return socket.emit('errorMsg', 'Room has already finished.');
         }
+
+        // Lobby waiting stage - Add to players list
+        const playerIndex = room.players.findIndex(p => p.user.id === user.id);
+        if (playerIndex === -1) {
+            room.players.push({ socketId: socket.id, user: user });
+        } else {
+            room.players[playerIndex].socketId = socket.id; // update socket
+        }
+
+        socket.join(roomId);
+        // Player sees the waiting lobby room modal!
+        socket.emit('roomCreated', getCleanRoomState(room));
+        broadcastRoomLobby(room);
+        console.log(`User ${user.username} joined lobby in room: ${roomId}`);
     });
 
     // Matchmaking (Quick Play)
@@ -502,6 +504,19 @@ io.on('connection', (socket) => {
         // Store choice
         if (isP1) {
             room.p1Choice = choice;
+            
+            // If playing vs Bot, generate bot choice instantly
+            if (room.p2SocketId === null && room.p2 !== null) {
+                const moves = getMovesForMode(room.mode);
+                room.p2Choice = moves[Math.floor(Math.random() * moves.length)];
+                
+                // Bot power-up usage
+                if (room.usePowerups && room.p2Powerup && Math.random() > 0.6) {
+                    room.p2ActivePowerup = room.p2Powerup;
+                    room.p2Powerup = null;
+                    if (room.p2ActivePowerup === 'shield') room.p2ShieldActive = true;
+                }
+            }
         } else {
             room.p2Choice = choice;
         }
@@ -558,11 +573,82 @@ io.on('connection', (socket) => {
         });
     });
 
-    // Spectator Leave
+    // Start Match from Lobby
+    socket.on('lobbyStartMatch', (data) => {
+        const { roomId, playVsBot } = data;
+        const room = rooms[roomId];
+        if (!room) return;
+
+        const user = socketToUser[socket.id];
+        if (!user) return;
+
+        // If creators start while alone, or playVsBot is clicked, set P2 to Bot
+        if (playVsBot || room.players.length === 1) {
+            const player = room.players.find(p => p.socketId === socket.id) || { socketId: socket.id, user: user };
+            room.p1 = player.user;
+            room.p1SocketId = player.socketId;
+            room.p2 = { id: -99, username: 'Delta-Bot (AI)', avatar: 'cyber', title: 'AI Champion', level: 5 };
+            room.p2SocketId = null; // bot
+            room.status = 'active';
+
+            io.to(roomId).emit('roomStarted', getCleanRoomState(room));
+            if (room.usePowerups) {
+                assignPowerups(room);
+            }
+            startRoundTimer(room);
+            console.log(`Match vs Bot started in room ${roomId}`);
+        } else {
+            // Normal 1v1 match between the first 2 players
+            room.p1 = room.players[0].user;
+            room.p1SocketId = room.players[0].socketId;
+            room.p2 = room.players[1].user;
+            room.p2SocketId = room.players[1].socketId;
+            room.status = 'active';
+
+            io.to(roomId).emit('roomStarted', getCleanRoomState(room));
+            if (room.usePowerups) {
+                assignPowerups(room);
+            }
+            startRoundTimer(room);
+            console.log(`Lobby Match 1v1 started in room ${roomId} between ${room.p1.username} and ${room.p2.username}`);
+        }
+    });
+
+    // Start Tournament from Lobby
+    socket.on('lobbyStartTournament', (data) => {
+        const { roomId } = data;
+        const room = rooms[roomId];
+        if (!room) return;
+
+        generateRoomTournament(room);
+        io.to(roomId).emit('roomTournamentUpdate', getCleanTournamentState(room));
+        runNextTournamentMatch(room);
+    });
+
+    // Spectator/Lobby Leave
     socket.on('leaveRoom', (roomId) => {
         socket.leave(roomId);
         const room = rooms[roomId];
         if (room) {
+            // Remove from lobby player list
+            const idx = room.players.findIndex(p => p.socketId === socket.id);
+            if (idx !== -1) {
+                room.players.splice(idx, 1);
+                console.log(`User left waiting room ${roomId}`);
+                
+                if (room.players.length === 0) {
+                    console.log(`No players left, deleting room ${roomId}`);
+                    delete rooms[roomId];
+                } else {
+                    const user = socketToUser[socket.id];
+                    if (user && room.p1.id === user.id) {
+                        room.p1 = room.players[0].user;
+                        room.p1SocketId = room.players[0].socketId;
+                    }
+                    broadcastRoomLobby(room);
+                }
+            }
+
             room.spectators = room.spectators.filter(s => s.socketId !== socket.id);
             io.to(roomId).emit('spectatorUpdate', room.spectators.length);
         }
@@ -584,16 +670,37 @@ io.on('connection', (socket) => {
             // Scan rooms user was playing in
             Object.keys(rooms).forEach(roomId => {
                 const room = rooms[roomId];
-                if (room.status === 'active') {
-                    let isPlayer = false;
+                if (!room) return;
 
-                    if (room.p1 && room.p1.id === userId) {
+                if (room.status === 'waiting') {
+                    const idx = room.players.findIndex(p => p.socketId === socket.id);
+                    if (idx !== -1) {
+                        room.players.splice(idx, 1);
+                        console.log(`User ${user.username} left waiting room ${roomId}`);
+                        
+                        if (room.players.length === 0) {
+                            console.log(`No players left, deleting room ${roomId}`);
+                            delete rooms[roomId];
+                        } else {
+                            if (room.p1.id === userId) {
+                                room.p1 = room.players[0].user;
+                                room.p1SocketId = room.players[0].socketId;
+                                console.log(`Host reassigned to ${room.p1.username}`);
+                            }
+                            broadcastRoomLobby(room);
+                        }
+                    }
+                } else if (room.status === 'active') {
+                    const isP1 = (socket.id === room.p1SocketId);
+                    const isP2 = (socket.id === room.p2SocketId);
+                    const isPlayer = isP1 || isP2;
+
+                    if (isP1) {
                         room.p1Disconnected = true;
-                        isPlayer = true;
                         console.log(`Player 1 (${user.username}) disconnected from room ${roomId}. Waiting 30s...`);
-                    } else if (room.p2 && room.p2.id === userId) {
+                    }
+                    if (isP2) {
                         room.p2Disconnected = true;
-                        isPlayer = true;
                         console.log(`Player 2 (${user.username}) disconnected from room ${roomId}. Waiting 30s...`);
                     }
 
@@ -605,7 +712,6 @@ io.on('connection', (socket) => {
 
                         // Set reconnection timer
                         disconnectTimeouts[userId] = setTimeout(() => {
-                            // If still disconnected, declare remaining player winner
                             const finalRoom = rooms[roomId];
                             if (finalRoom && finalRoom.status === 'active') {
                                 clearTimeout(finalRoom.timerId);
@@ -633,12 +739,6 @@ io.on('connection', (socket) => {
                                 cleanUpRoom(roomId);
                             }
                         }, 30000);
-                    }
-                } else if (room.status === 'waiting') {
-                    if (room.p1 && room.p1.id === userId) {
-                        console.log(`Waiting room host disconnected, deleting room ${roomId}`);
-                        io.to(roomId).emit('roomDeleted', 'Host left the room.');
-                        delete rooms[roomId];
                     }
                 }
             });
@@ -811,6 +911,24 @@ function processRound(room) {
     });
 
     if (matchFinished) {
+        if (room.tournament && room.tournament.status === 'active') {
+            const t = room.tournament;
+            const m = t.bracket[t.matchIndex];
+            m.score1 = room.p1Score;
+            m.score2 = room.p2Score;
+            m.winner = room.p1Score > room.p2Score ? room.p1 : room.p2;
+            
+            t.matchIndex++;
+            updateRoomTournamentTrees(room);
+            
+            io.to(room.id).emit('roomTournamentUpdate', getCleanTournamentState(room));
+            
+            setTimeout(() => {
+                runNextTournamentMatch(room);
+            }, 5000);
+            return;
+        }
+
         room.status = 'finished';
         io.to(room.id).emit('gameFinished', {
             result: winnerName ? 'complete' : 'draw',
@@ -838,6 +956,201 @@ function cleanUpRoom(roomId) {
     }, 10000);
 }
 
+// --- Multiplayer Tournament & Lobby Helpers ---
+function broadcastRoomLobby(room) {
+    io.to(room.id).emit('roomLobbyUpdate', {
+        roomId: room.id,
+        players: room.players.map(p => ({
+            id: p.user.id,
+            username: p.user.username,
+            avatar: p.user.avatar,
+            title: p.user.title,
+            level: p.user.level
+        })),
+        p1: room.p1,
+        p2: room.p2,
+        status: room.status
+    });
+}
+
+function generateRoomTournament(room) {
+    const list = [...room.players];
+    const bots = ['Omega-Bot', 'Nexus-Grid', 'Sigma-9', 'Hex-Void', 'Echo-Unit', 'Viper-Node', 'Glitch-Vector', 'Alpha-Bot', 'Beta-Bot'];
+    
+    let numPlayers = list.length;
+    let size = 2;
+    if (numPlayers > 2) size = 4;
+    if (numPlayers > 4) size = 8;
+    
+    let botIndex = 0;
+    while (list.length < size) {
+        list.push({
+            socketId: null,
+            user: {
+                id: -100 - botIndex,
+                username: bots[botIndex % bots.length],
+                avatar: 'cyber',
+                title: 'AI Challenger',
+                level: 5
+            }
+        });
+        botIndex++;
+    }
+    
+    const bracket = [];
+    if (size === 2) {
+        bracket.push({ p1: list[0].user, p1SocketId: list[0].socketId, p2: list[1].user, p2SocketId: list[1].socketId, score1: 0, score2: 0, winner: null, stage: 'finals' });
+    } else if (size === 4) {
+        bracket.push({ p1: list[0].user, p1SocketId: list[0].socketId, p2: list[1].user, p2SocketId: list[1].socketId, score1: 0, score2: 0, winner: null, stage: 'semis' });
+        bracket.push({ p1: list[2].user, p1SocketId: list[2].socketId, p2: list[3].user, p2SocketId: list[3].socketId, score1: 0, score2: 0, winner: null, stage: 'semis' });
+        bracket.push({ p1: null, p1SocketId: null, p2: null, p2SocketId: null, score1: 0, score2: 0, winner: null, stage: 'finals' });
+    } else if (size === 8) {
+        bracket.push({ p1: list[0].user, p1SocketId: list[0].socketId, p2: list[1].user, p2SocketId: list[1].socketId, score1: 0, score2: 0, winner: null, stage: 'quarters' });
+        bracket.push({ p1: list[2].user, p1SocketId: list[2].socketId, p2: list[3].user, p2SocketId: list[3].socketId, score1: 0, score2: 0, winner: null, stage: 'quarters' });
+        bracket.push({ p1: list[4].user, p1SocketId: list[4].socketId, p2: list[5].user, p2SocketId: list[5].socketId, score1: 0, score2: 0, winner: null, stage: 'quarters' });
+        bracket.push({ p1: list[6].user, p1SocketId: list[6].socketId, p2: list[7].user, p2SocketId: list[7].socketId, score1: 0, score2: 0, winner: null, stage: 'quarters' });
+        
+        bracket.push({ p1: null, p1SocketId: null, p2: null, p2SocketId: null, score1: 0, score2: 0, winner: null, stage: 'semis' });
+        bracket.push({ p1: null, p1SocketId: null, p2: null, p2SocketId: null, score1: 0, score2: 0, winner: null, stage: 'semis' });
+        
+        bracket.push({ p1: null, p1SocketId: null, p2: null, p2SocketId: null, score1: 0, score2: 0, winner: null, stage: 'finals' });
+    }
+    
+    room.tournament = {
+        size,
+        bracket,
+        matchIndex: 0,
+        status: 'active'
+    };
+}
+
+function updateRoomTournamentTrees(room) {
+    const t = room.tournament;
+    if (t.size === 4) {
+        if (t.bracket[0].winner && t.bracket[1].winner) {
+            t.bracket[2].p1 = t.bracket[0].winner;
+            t.bracket[2].p1SocketId = getSocketForWinner(room, t.bracket[0].winner.id);
+            t.bracket[2].p2 = t.bracket[1].winner;
+            t.bracket[2].p2SocketId = getSocketForWinner(room, t.bracket[1].winner.id);
+        }
+    } else if (t.size === 8) {
+        if (t.bracket[0].winner && t.bracket[1].winner) {
+            t.bracket[4].p1 = t.bracket[0].winner;
+            t.bracket[4].p1SocketId = getSocketForWinner(room, t.bracket[0].winner.id);
+            t.bracket[4].p2 = t.bracket[1].winner;
+            t.bracket[4].p2SocketId = getSocketForWinner(room, t.bracket[1].winner.id);
+        }
+        if (t.bracket[2].winner && t.bracket[3].winner) {
+            t.bracket[5].p1 = t.bracket[2].winner;
+            t.bracket[5].p1SocketId = getSocketForWinner(room, t.bracket[2].winner.id);
+            t.bracket[5].p2 = t.bracket[3].winner;
+            t.bracket[5].p2SocketId = getSocketForWinner(room, t.bracket[3].winner.id);
+        }
+        if (t.bracket[4].winner && t.bracket[5].winner) {
+            t.bracket[6].p1 = t.bracket[4].winner;
+            t.bracket[6].p1SocketId = getSocketForWinner(room, t.bracket[4].winner.id);
+            t.bracket[6].p2 = t.bracket[5].winner;
+            t.bracket[6].p2SocketId = getSocketForWinner(room, t.bracket[5].winner.id);
+        }
+    }
+}
+
+function getSocketForWinner(room, winnerId) {
+    const p = room.players.find(pl => pl.user.id === winnerId);
+    return p ? p.socketId : null;
+}
+
+function runNextTournamentMatch(room) {
+    const t = room.tournament;
+    if (t.matchIndex >= t.bracket.length) {
+        const winner = t.bracket[t.bracket.length - 1].winner;
+        t.status = 'finished';
+        room.status = 'finished';
+        io.to(room.id).emit('roomTournamentFinished', { winner: winner ? winner.username : 'Bot' });
+        return;
+    }
+    
+    const m = t.bracket[t.matchIndex];
+    const isBot1 = m.p1SocketId === null;
+    const isBot2 = m.p2SocketId === null;
+    
+    if (isBot1 && isBot2) {
+        // Simulate bot vs bot
+        const p1Win = Math.random() > 0.5;
+        m.score1 = p1Win ? 2 : 1;
+        m.score2 = p1Win ? 1 : 2;
+        m.winner = p1Win ? m.p1 : m.p2;
+        
+        t.matchIndex++;
+        updateRoomTournamentTrees(room);
+        
+        io.to(room.id).emit('roomTournamentUpdate', getCleanTournamentState(room));
+        
+        setTimeout(() => {
+            runNextTournamentMatch(room);
+        }, 3000);
+    } else {
+        // Human player match
+        room.p1 = m.p1;
+        room.p1SocketId = m.p1SocketId;
+        room.p1Choice = null;
+        room.p1Score = 0;
+        room.p1Powerup = null;
+        room.p1ActivePowerup = null;
+        room.p1ShieldActive = false;
+        
+        room.p2 = m.p2;
+        room.p2SocketId = m.p2SocketId;
+        room.p2Choice = null;
+        room.p2Score = 0;
+        room.p2Powerup = null;
+        room.p2ActivePowerup = null;
+        room.p2ShieldActive = false;
+        
+        room.roundIndex = 1;
+        room.roundsHistory = [];
+        room.status = 'active';
+        
+        io.to(room.id).emit('roomTournamentMatchStarted', {
+            roomState: getCleanRoomState(room),
+            tournament: getCleanTournamentState(room)
+        });
+        
+        if (room.usePowerups) {
+            assignPowerups(room);
+        }
+        
+        startRoundTimer(room);
+    }
+}
+
+function getCleanTournamentState(room) {
+    if (!room.tournament) return null;
+    return {
+        size: room.tournament.size,
+        matchIndex: room.tournament.matchIndex,
+        status: room.tournament.status,
+        bracket: room.tournament.bracket.map(m => ({
+            p1: m.p1 ? m.p1.username : null,
+            p2: m.p2 ? m.p2.username : null,
+            score1: m.score1,
+            score2: m.score2,
+            winner: m.winner ? m.winner.username : null,
+            stage: m.stage
+        }))
+    };
+}
+
+function getMovesForMode(mode) {
+    if (mode === 'elemental') {
+        return ['fire', 'water', 'earth', 'air', 'lightning'];
+    } else if (mode === 'lizardSpock') {
+        return ['stone', 'paper', 'scissors', 'lizard', 'spock'];
+    } else {
+        return ['stone', 'paper', 'scissors'];
+    }
+}
+
 // Get room details without sockets
 function getCleanRoomState(room) {
     return {
@@ -856,7 +1169,14 @@ function getCleanRoomState(room) {
         p2Score: room.p2Score,
         p2Powerup: room.p2Powerup,
         p2Disconnected: room.p2Disconnected,
-        spectatorsCount: room.spectators.length
+        spectatorsCount: room.spectators.length,
+        players: room.players ? room.players.map(p => ({
+            id: p.user.id,
+            username: p.user.username,
+            avatar: p.user.avatar,
+            title: p.user.title,
+            level: p.user.level
+        })) : []
     };
 }
 

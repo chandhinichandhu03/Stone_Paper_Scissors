@@ -19,5 +19,8 @@
     "node": ">=16.0.0"
   },
   "author": "Antigravity Pair",
-  "license": "ISC"
+  "license": "ISC",
+  "allowScripts": {
+    "sqlite3@5.1.7": true
+  }
 }

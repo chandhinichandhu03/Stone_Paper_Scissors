@@ -148,12 +148,74 @@ const SocketManager = {
             alert(reason);
             this.leaveActiveRoom();
         });
+
+        this.socket.on('roomLobbyUpdate', (data) => {
+            if (typeof UI !== 'undefined') {
+                UI.updateRoomLobby(data);
+            }
+        });
+
+        this.socket.on('roomTournamentMatchStarted', (data) => {
+            if (typeof GameManager !== 'undefined') {
+                GameManager.syncRoomTournament({
+                    roomId: this.currentRoomId,
+                    tournament: data.tournament
+                });
+                
+                const statusEl = document.getElementById('tournament-status-msg');
+                if (statusEl) {
+                    statusEl.innerText = `⚔️ Match starting: ${data.roomState.p1.username} vs ${data.roomState.p2 ? data.roomState.p2.username : 'AI'}...`;
+                }
+
+                setTimeout(() => {
+                    const user = JSON.parse(localStorage.getItem('sps_user_profile')) || {};
+                    const isP1 = (user.username === data.roomState.p1.username);
+                    const isP2 = (data.roomState.p2 && user.username === data.roomState.p2.username);
+                    
+                    if (isP1 || isP2) {
+                        GameManager.setupMultiplayerMatch(data.roomState);
+                    } else {
+                        GameManager.setupSpectatorMatch(data.roomState);
+                    }
+                }, 3000);
+            }
+        });
+
+        this.socket.on('roomTournamentUpdate', (data) => {
+            if (typeof GameManager !== 'undefined') {
+                GameManager.syncRoomTournament({
+                    roomId: this.currentRoomId,
+                    tournament: data
+                });
+            }
+        });
+
+        this.socket.on('roomTournamentFinished', (data) => {
+            if (typeof triggerMegaCelebration !== 'undefined') {
+                triggerMegaCelebration(data.winner, 'Tournament Champion!');
+            }
+        });
     },
 
-    connect() {
+    connect(callback) {
         this.init();
         if (!this.socket.connected) {
             this.socket.connect();
+            this.socket.once('connect', () => {
+                const user = JSON.parse(localStorage.getItem('sps_user_profile'));
+                if (user) {
+                    this.socket.emit('registerUser', user);
+                }
+                setTimeout(() => {
+                    if (callback) callback();
+                }, 100);
+            });
+        } else {
+            const user = JSON.parse(localStorage.getItem('sps_user_profile'));
+            if (user) {
+                this.socket.emit('registerUser', user);
+            }
+            if (callback) callback();
         }
     },
 
@@ -164,24 +226,35 @@ const SocketManager = {
     },
 
     createRoom(settings) {
-        this.connect();
-        this.socket.emit('createRoom', settings);
+        this.connect(() => {
+            this.socket.emit('createRoom', settings);
+        });
     },
 
     joinRoom(roomId) {
-        this.connect();
-        this.socket.emit('joinRoom', roomId);
+        this.connect(() => {
+            this.socket.emit('joinRoom', roomId);
+        });
     },
 
     joinMatchmaking() {
-        this.connect();
-        this.socket.emit('joinMatchmaking');
+        this.connect(() => {
+            this.socket.emit('joinMatchmaking');
+        });
+    },
+
+    joinQueue() {
+        this.joinMatchmaking();
     },
 
     leaveMatchmaking() {
         if (this.socket) {
             this.socket.emit('leaveMatchmaking');
         }
+    },
+
+    leaveQueue() {
+        this.leaveMatchmaking();
     },
 
     makeChoice(choice, powerupUsed = null) {

@@ -730,6 +730,17 @@
                 </div>
             </div>
 
+            <!-- Connected Players List -->
+            <div id="rwc-players-container" style="margin: 1.5rem 0 0.5rem 0; text-align: left; background: rgba(255,255,255,0.03); padding: 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.08);">
+                <h4 style="margin: 0 0 8px 0; color: var(--accent); font-family: var(--font-heading); font-size: 0.85rem; display: flex; justify-content: space-between;">
+                    <span>CONNECTED PLAYERS</span>
+                    <span id="rwc-players-count" style="color: #fff;">0</span>
+                </h4>
+                <div id="rwc-players-list" style="max-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px;">
+                    <!-- Players will be listed dynamically -->
+                </div>
+            </div>
+
             <!-- Waiting Pulse -->
             <div class="rwc-waiting">
                 <div class="rwc-pulse-ring"></div>
@@ -745,9 +756,27 @@
                 </button>
             </div>
 
+            <!-- Lobby Actions -->
+            <div id="rwc-lobby-actions" style="margin-top: 1rem; display: flex; flex-direction: column; gap: 8px;">
+                <button id="btn-lobby-start-game" onclick="lobbyStartGame()" class="play-btn" style="width: 100%; display: none;">⚔️ Start 1v1 Battle</button>
+                <button id="btn-lobby-start-tournament" onclick="lobbyStartTournament()" class="play-btn-alt" style="width: 100%; display: none;">🏆 Start Tournament</button>
+                <button id="btn-lobby-play-bot" onclick="lobbyPlayBot()" class="flat-btn" style="width: 100%;">🤖 Play vs Bot (AI)</button>
+            </div>
+
             <button onclick="cancelPrivateRoom()" class="btn-danger" style="margin-top:1rem; width:100%;">
                 <i class="fa-solid fa-xmark"></i> Close Room
             </button>
+        </div>
+    </div>
+
+    <!-- Celebration Modal overlay -->
+    <div id="celebration-overlay" class="modal" style="display: none; z-index: 2000; background: rgba(0,0,0,0.85); align-items: center; justify-content: center;">
+        <div class="modal-content glass-panel text-center animate-zoom" style="max-width: 500px; padding: 40px; border: 2px solid var(--accent); box-shadow: 0 0 30px var(--accent);">
+            <div style="font-size: 5rem; margin-bottom: 20px; animation: bounce 1s infinite alternate;">🏆</div>
+            <h1 id="celebration-title" style="color: var(--accent); font-size: 2.5rem; text-shadow: 0 0 10px var(--accent); margin-bottom: 15px;">GRAND CHAMPION!</h1>
+            <h3 id="celebration-winner" style="color: #fff; margin-bottom: 20px; font-weight: bold; font-size: 1.5rem;">[Player Name]</h3>
+            <p id="celebration-quote" style="font-style: italic; color: #ccc; font-size: 1rem; margin-bottom: 30px; min-height: 50px;">"Unstoppable! You dominated the cyber arena!"</p>
+            <button onclick="closeCelebrationOverlay()" class="play-btn" style="width: 180px;">CLAIM GLORY</button>
         </div>
     </div>
 

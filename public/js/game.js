@@ -547,9 +547,9 @@ const GameManager = {
             message = "🏆 VICTORY! YOU DOMINATED THE ARENA!";
             color = '#39ff14';
             
-            // Confetti explosion!
-            if (typeof confetti !== 'undefined') {
-                confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
+            if (typeof triggerMegaCelebration !== 'undefined') {
+                const user = JSON.parse(localStorage.getItem('sps_user_profile')) || { username: 'Player' };
+                triggerMegaCelebration(user.username, 'Match Victory!');
             }
         } else {
             xpGained = 15; // pity XP
@@ -797,8 +797,8 @@ const GameManager = {
             document.getElementById('arena-clash-result').innerText = resultMsg;
             document.getElementById('arena-clash-result').style.color = color;
             
-            if (win && typeof confetti !== 'undefined') {
-                confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
+            if (win && typeof triggerMegaCelebration !== 'undefined') {
+                triggerMegaCelebration(data.winner, 'Multiplayer Victory!');
             }
 
             // Exits trigger
@@ -909,8 +909,12 @@ const GameManager = {
         } else if (this.tournamentMatchIndex === 6) {
             statusEl.innerText = `Grand Finals: Match for the Cup!`;
         } else {
-            statusEl.innerText = b.finals.winner === b.quarters[0].p1 ? "🏆 CONGRATULATIONS! YOU WON THE CUP!" : "Tournament Complete.";
+            const isPlayerWin = b.finals.winner === b.quarters[0].p1;
+            statusEl.innerText = isPlayerWin ? "🏆 CONGRATULATIONS! YOU WON THE CUP!" : "Tournament Complete.";
             playBtn.style.display = 'none';
+            if (isPlayerWin && typeof triggerMegaCelebration !== 'undefined') {
+                triggerMegaCelebration(b.finals.winner, 'Grand Tournament Champion!');
+            }
         }
     },
 
@@ -1007,6 +1011,57 @@ const GameManager = {
 
     exitTournamentMode() {
         UI.switchView('lobby-screen');
+    },
+
+    syncRoomTournament(data) {
+        this.isMultiplayer = true;
+        this.isLocalDuel = false;
+        this.isTournament = true;
+        this.currentRoomId = data.roomId;
+        
+        const b = data.tournament;
+        
+        if (b.size === 8) {
+            this.tournamentBracket = {
+                quarters: b.bracket.slice(0, 4),
+                semis: b.bracket.slice(4, 6),
+                finals: b.bracket[6]
+            };
+        } else if (b.size === 4) {
+            this.tournamentBracket = {
+                quarters: [
+                    { p1: '', p2: '', score1: 0, score2: 0, winner: '' },
+                    { p1: '', p2: '', score1: 0, score2: 0, winner: '' },
+                    { p1: '', p2: '', score1: 0, score2: 0, winner: '' },
+                    { p1: '', p2: '', score1: 0, score2: 0, winner: '' }
+                ],
+                semis: b.bracket.slice(0, 2),
+                finals: b.bracket[2]
+            };
+        } else if (b.size === 2) {
+            this.tournamentBracket = {
+                quarters: [],
+                semis: [],
+                finals: b.bracket[0]
+            };
+        }
+        
+        this.tournamentMatchIndex = b.matchIndex;
+        
+        UI.switchView('tournament-screen');
+        this.renderTournamentBracket();
+        
+        const statusEl = document.getElementById('tournament-status-msg');
+        const playBtn = document.getElementById('btn-tournament-play-match');
+        if (playBtn) playBtn.style.display = 'none';
+        
+        if (statusEl) {
+            if (b.status === 'active') {
+                statusEl.innerText = `Tournament Match ${b.matchIndex + 1} in progress...`;
+            } else {
+                statusEl.innerText = `Tournament complete. Winner: ${b.bracket[b.bracket.length - 1].winner || 'TBD'}`;
+            }
+        }
     },
 
 

@@ -690,6 +690,61 @@ const UI = {
         setTimeout(() => {
             floater.remove();
         }, 2100);
+    },
+
+    updateRoomLobby(data) {
+        const countEl = document.getElementById('rwc-players-count');
+        const listEl = document.getElementById('rwc-players-list');
+        const startGameBtn = document.getElementById('btn-lobby-start-game');
+        const startTournamentBtn = document.getElementById('btn-lobby-start-tournament');
+        const waitingText = document.getElementById('rwc-waiting-text');
+        
+        if (countEl) countEl.innerText = data.players.length;
+        
+        if (listEl) {
+            listEl.innerHTML = '';
+            data.players.forEach(p => {
+                const item = document.createElement('div');
+                item.style.display = 'flex';
+                item.style.alignItems = 'center';
+                item.style.justifyContent = 'space-between';
+                item.style.padding = '6px 10px';
+                item.style.background = 'rgba(0,0,0,0.2)';
+                item.style.borderRadius = '6px';
+                item.style.border = '1px solid rgba(255,255,255,0.05)';
+                item.innerHTML = `
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <img src="https://api.dicebear.com/7.x/bottts/svg?seed=${p.avatar}" style="width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--accent);" alt="Avatar">
+                        <span style="font-weight: bold; font-size: 0.85rem; color: #fff;">${p.username}</span>
+                        <span style="font-size: 0.7rem; color: var(--text-color); background: rgba(255,255,255,0.05); padding: 1px 4px; border-radius: 3px;">Lvl ${p.level}</span>
+                    </div>
+                    <span style="font-size: 0.75rem; color: var(--accent); font-family: var(--font-heading);">${p.id === data.p1.id ? '👑 Host' : 'Player'}</span>
+                `;
+                listEl.appendChild(item);
+            });
+        }
+        
+        const currentUser = JSON.parse(localStorage.getItem('sps_user_profile')) || {};
+        const isHost = (currentUser.id === data.p1.id);
+        
+        if (isHost) {
+            if (startGameBtn) {
+                startGameBtn.style.display = 'block';
+                startGameBtn.innerText = data.players.length >= 2 ? "⚔️ Start 1v1 Battle" : "🤖 Play vs Bot (AI)";
+            }
+            if (startTournamentBtn) {
+                startTournamentBtn.style.display = data.players.length >= 2 ? 'block' : 'none';
+            }
+            if (waitingText) {
+                waitingText.innerText = data.players.length >= 2 ? "Lobby ready. Start clash!" : "Waiting for opponents...";
+            }
+        } else {
+            if (startGameBtn) startGameBtn.style.display = 'none';
+            if (startTournamentBtn) startTournamentBtn.style.display = 'none';
+            if (waitingText) {
+                waitingText.innerText = "Waiting for host to start match...";
+            }
+        }
     }
 };
 

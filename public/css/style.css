@@ -1221,11 +1221,20 @@ input[type="range"] {
     background: rgba(255,215,0,0.08);
     border: 1px solid var(--accent);
     color: var(--accent);
+    transition: all 0.2s ease;
 }
 
-.powerup-btn:hover {
+.powerup-btn:hover:not(:disabled) {
     background: rgba(255,215,0,0.25);
     transform: translateY(-2px);
+}
+
+.powerup-btn:disabled {
+    background: rgba(255,255,255,0.02);
+    border-color: rgba(255,255,255,0.1);
+    color: rgba(255,255,255,0.3);
+    cursor: not-allowed;
+    transform: none;
 }
 
 /* Hints panel */
@@ -1851,4 +1860,15 @@ input[type="range"] {
     body {
         overflow-y: auto;
     }
+}
+
+/* Celebration Overlay animations */
+@keyframes bounce {
+    0% { transform: translateY(0); }
+    100% { transform: translateY(-15px); }
+}
+
+#celebration-overlay .modal-content {
+    background: rgba(18, 10, 36, 0.95);
+    backdrop-filter: blur(15px);
 }
